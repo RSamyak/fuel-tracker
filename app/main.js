@@ -3,14 +3,20 @@ import { day, isDate, today } from "../lib/dates.js";
 import { newId, standing } from "../lib/entries.js";
 import { open } from "../lib/lekha.js";
 import { decimal, decimals, units } from "../lib/money.js";
-import { ask, button, card, field, h, plural, toast } from "../lib/ui.js";
-import { PRESETS, fill, initial, measure, months, reduce, rows, show, snapshot, summary } from "./fuel.js";
+import { ask, button, card, choose, field, h, plural, seg, toast } from "../lib/ui.js";
+import { CURRENCIES, SYSTEMS, fill, initial, measure, months, reduce, rows, show, snapshot, summary } from "./fuel.js";
 
 let lekha;
+let editing = null;
+let start = { ...SYSTEMS[0], currency: "INR" };
 
 const input = (name, props = {}) => h("input", { name, autocomplete: "off", ...props });
 const check = (name, label, props = {}) => h("label", { className: "check" }, input(name, { type: "checkbox", ...props }), label);
+const heading = h("h2");
 const note = h("p", { className: "meta" });
+const save = h("button", { className: "btn primary" });
+const cancel = button("Cancel", stopEditing);
+const removing = button("Remove", remove, "danger");
 const fieldset = h("fieldset", {},
   h("div", { className: "grid" },
     field("Date", input("date", { type: "date", required: true })),
@@ -22,14 +28,44 @@ const fieldset = h("fieldset", {},
   check("full", "Full tank", { defaultChecked: true }),
   check("gap", "Fills missing before this one"),
   note,
-  h("button", { className: "btn primary" }, "Add fill"));
-const form = h("form", { oninput: preview, onsubmit: add }, fieldset);
+  h("div", { className: "row" }, save, cancel, h("span", { className: "grow" }), removing));
+const form = h("form", { oninput: preview, onsubmit: submit }, fieldset);
 
-const unitsCard = card("Units");
-const adding = card("Add a fill", form);
+const starting = h("div", { className: "contents" });
+const adding = card(null, heading, form);
 const [fills, totals] = [h("div", { className: "contents" }), h("div", { className: "contents" })];
-document.getElementById("log").append(unitsCard, adding, fills);
+document.getElementById("log").append(starting, adding, fills);
 document.getElementById("summary").append(totals);
+stopEditing();
+
+// ---- Units ---------------------------------------------------------------
+
+const unitsFields = (vehicle, change) => [
+  h("div", { className: "field" }, "Units",
+    seg(SYSTEMS.map(({ distance, volume }) => [distance, `${distance}, ${volume}`]), vehicle.distance,
+      (distance) => change({ ...vehicle, ...SYSTEMS.find((system) => system.distance === distance) }))),
+  field("Currency", choose(CURRENCIES.map((code) => [code, code]), vehicle.currency, (currency) => change({ ...vehicle, currency }))),
+];
+
+const setUnits = (vehicle) => lekha.append({ kind: "units", ...vehicle });
+
+function settings({ state, info }) {
+  const vehicle = state.units;
+  if (!vehicle) return null;
+  if (info.locked) return h("p", {}, `${vehicle.distance}, ${vehicle.volume}, ${vehicle.currency}`);
+  return [...unitsFields(vehicle, setUnits), h("p", { className: "hint" }, "Relabels every fill.  Nothing is converted.")];
+}
+
+function startCard() {
+  return card("Units",
+    ...unitsFields(start, (next) => {
+      start = next;
+      starting.replaceChildren(startCard());
+    }),
+    button("Start", () => setUnits(start), "primary"));
+}
+
+// ---- The form: a new fill, or one being edited ------------------------------
 
 const positive = (name, digits) => {
   const n = units(form.elements[name].value, digits);
@@ -57,8 +93,8 @@ function preview() {
   const vehicle = lekha?.state.units;
   if (!vehicle || !["odometer", "amount", "volume"].every((name) => form.elements[name].value.trim())) return void (note.textContent = "");
   try {
-    const draft = { entry: "", ...entered(vehicle) };
-    const row = measure([...standing(lekha.state.fills), draft], vehicle).find((each) => each.entry === "");
+    const others = standing(lekha.state.fills).filter((each) => each.entry !== editing);
+    const row = measure([...others, { entry: "", ...entered(vehicle) }], vehicle).find((each) => each.entry === "");
     note.textContent = [show.price(row.price, vehicle), show.distance(row.distance, vehicle), show.efficiency(row.efficiency, vehicle)].join(" · ");
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
@@ -66,41 +102,68 @@ function preview() {
   }
 }
 
-function add(event) {
+function mode() {
+  heading.textContent = editing ? "Edit fill" : "Add a fill";
+  save.textContent = editing ? "Save changes" : "Add fill";
+  cancel.hidden = removing.hidden = !editing;
+  preview();
+}
+
+function edit(row) {
+  editing = row.entry;
+  for (const name of ["date", "odometer", "amount", "volume", "brand", "location"]) form.elements[name].value = row[name] ?? "";
+  form.elements.full.checked = row.full;
+  form.elements.gap.checked = row.gap;
+  mode();
+  render(lekha);
+  adding.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function stopEditing() {
+  editing = null;
+  form.reset();
+  form.elements.date.value = today();
+  mode();
+  if (lekha) render(lekha);
+}
+
+function submit(event) {
   event.preventDefault();
   try {
-    lekha.append(fill({ entry: newId(), ...entered(lekha.state.units) }));
+    lekha.append(fill({ entry: editing ?? newId(), ...entered(lekha.state.units) }));
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     return toast(error.message);
   }
-  form.reset();
-  form.elements.date.value = today();
-  preview();
+  stopEditing();
 }
 
-async function remove(row, vehicle) {
-  if (await ask(`Remove the fill on ${day(row.date)} at ${row.odometer} ${vehicle.distance}?`, { ok: "Remove", danger: true })) {
+async function remove() {
+  const row = lekha.state.fills.get(editing);
+  if (await ask(`Remove the fill on ${day(row.date)}?  Its history stays.`, { ok: "Remove", danger: true })) {
     lekha.append(fill(row, { void: true }));
+    stopEditing();
   }
 }
 
+// ---- Log and summary -------------------------------------------------------
+
 const fillRow = (row, vehicle, locked) =>
-  h("li", { className: "fill" },
-    h("div", {},
-      h("strong", {}, day(row.date)),
-      h("span", { className: "meta" }, [`${row.odometer} ${vehicle.distance}`, row.brand, row.location, !row.full && "partial", row.gap && "after a gap"].filter(Boolean).join(" · "))),
-    h("div", { className: "nums" },
-      h("span", {}, show.money(row.cost, vehicle)),
-      h("span", {}, show.volume(row.milli, vehicle)),
-      h("span", {}, show.efficiency(row.efficiency, vehicle))),
-    !locked && h("button", { type: "button", className: "btn x", "aria-label": `Remove the fill on ${day(row.date)}`, onclick: () => remove(row, vehicle) }, "×"));
+  h("li", {},
+    h("button", { type: "button", className: `fill${row.entry === editing ? " on" : ""}`, disabled: locked, onclick: () => edit(row) },
+      h("span", {},
+        h("strong", {}, day(row.date)),
+        h("span", { className: "meta" }, [`${row.odometer} ${vehicle.distance}`, row.brand, row.location, !row.full && "partial", row.gap && "after a gap"].filter(Boolean).join(" · "))),
+      h("span", { className: "nums" },
+        h("span", {}, show.money(row.cost, vehicle)),
+        h("span", {}, show.volume(row.milli, vehicle)),
+        h("span", {}, show.efficiency(row.efficiency, vehicle)))));
 
 const stat = (label, value) => h("div", {}, h("span", {}, label), h("strong", {}, value));
 
 function summaryCards(measured, vehicle) {
   const sums = summary(measured);
-  if (!sums) return card(null, h("p", { className: "empty" }, "No fills yet."));
+  if (!sums) return [card(null, h("p", { className: "empty" }, "No fills yet."))];
   const spent = months(measured);
   const most = spent.reduce((n, { cost }) => (cost > n ? cost : n), 1n);
   return [
@@ -120,18 +183,15 @@ function render(current) {
   lekha = current;
   const { state, info } = lekha;
   const vehicle = state.units;
-  unitsCard.hidden = Boolean(vehicle) || info.locked;
-  unitsCard.replaceChildren(h("h2", {}, "Units"), h("div", { className: "row" },
-    PRESETS.map(({ label, ...preset }) => button(label, () => lekha.append({ kind: "units", ...preset })))));
-  adding.hidden = !vehicle;
-  fieldset.disabled = info.locked;
-  if (!form.elements.date.value) form.elements.date.value = today();
+  if (editing && (info.locked || !standing(state.fills).some((each) => each.entry === editing))) return stopEditing();
+  starting.replaceChildren(...(vehicle || info.locked ? [] : [startCard()]));
+  adding.hidden = !vehicle || info.locked;
   preview();
   const measured = rows(state);
   fills.replaceChildren(card(null, measured.length
     ? h("ul", { className: "list" }, measured.toReversed().map((row) => fillRow(row, vehicle, info.locked)))
     : h("p", { className: "empty" }, vehicle ? "No fills yet." : "Choose the units first.")));
-  totals.replaceChildren(...[summaryCards(measured, vehicle)].flat());
+  totals.replaceChildren(...summaryCards(measured, vehicle));
 }
 
-open({ name: "Fuel", noun: "vehicle", reduce, initial, render, snapshot });
+open({ name: "Fuel", noun: "vehicle", reduce, initial, render, snapshot, settings });

@@ -1,12 +1,12 @@
-// A vehicle's book.  Its units are an event; each fill-up is an entry, and removing one is a later version
-// with `void`.  Volumes are counted in thousandths and money in minor units, so every sum is exact.
+// A vehicle's book.  Its units are an event; each fill-up is an entry, and editing or removing one is a later
+// version.  Volumes are counted in thousandths and money in minor units, so every sum is exact.
 import { standing, track } from "../lib/entries.js";
 import { decimal, decimals, money, units } from "../lib/money.js";
 
-export const PRESETS = [
-  { label: "km, L, ₹", distance: "km", volume: "L", currency: "INR" },
-  { label: "mi, gal, $", distance: "mi", volume: "gal", currency: "USD" },
-];
+// Changing the units relabels what was entered; nothing is converted.  Every currency offered has two
+// decimals, so an amount keeps its meaning under any of them.
+export const SYSTEMS = [{ distance: "km", volume: "L" }, { distance: "mi", volume: "gal" }];
+export const CURRENCIES = Intl.supportedValuesOf("currency").filter((code) => decimals(code) === 2);
 
 const FIELDS = ["entry", "date", "odometer", "volume", "amount", "brand", "location", "full", "gap"];
 

@@ -47,6 +47,13 @@ test("a removed fill drops out of the log, the measure, and the snapshot", () =>
   ]);
 });
 
+test("changing the units relabels every fill", () => {
+  const state = book(entry("a", "2026-01-01", 1000, "40.000", "4000.00"), { kind: "units", distance: "mi", volume: "gal", currency: "USD" });
+  const [row] = rows(state);
+  assert.equal(show.money(row.cost, state.units), "$4,000.00");
+  assert.equal(show.volume(row.milli, state.units), "40.000 gal");
+});
+
 test("the summary averages over the months with fills", () => {
   const measured = rows(book(
     entry("a", "2026-01-01", 1000, "40.000", "4000.00"),

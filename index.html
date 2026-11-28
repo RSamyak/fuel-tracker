@@ -16,7 +16,9 @@ input::placeholder { color: var(--faint); }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
 .check input { min-height: 0; }
-.fill { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.fill { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; padding: 6px 8px; margin: 0 -8px; box-sizing: content-box; background: none; border: 1px solid transparent; border-radius: 8px; text-align: left; color: inherit; font: inherit; }
+.fill:not(:disabled):hover { background: var(--soft); }
+.fill.on { border-color: var(--accent); }
 .fill strong, .fill .meta { display: block; }
 .fill .meta, .nums { color: var(--grey); font-size: 13px; }
 .nums { display: grid; justify-items: end; }
