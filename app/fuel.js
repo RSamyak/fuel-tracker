@@ -87,6 +87,12 @@ export function months(measured) {
   return [...totals].map(([month, cost]) => ({ month, cost }));
 }
 
+// Points to chart: each measured stretch's efficiency, at the fill that ends it, and each fill's price.
+export const trends = (measured) => ({
+  efficiency: measured.filter((row) => row.efficiency != null).map(({ date, efficiency }) => ({ date, value: efficiency })),
+  price: measured.map(({ date, price }) => ({ date, value: price })),
+});
+
 const MONTH = new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" });
 const rate = (vehicle) => (vehicle.distance === "mi" && vehicle.volume === "gal" ? "mpg" : `${vehicle.distance}/${vehicle.volume}`);
 

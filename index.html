@@ -27,6 +27,11 @@ input::placeholder { color: var(--faint); }
 .stats strong { display: block; font-size: 18px; }
 .month { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13px; }
 .month i { display: block; height: 8px; width: calc(var(--w) * 1%); background: var(--accent); border-radius: 4px; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+.chart polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart circle { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.readout { font-size: 14px; font-weight: 600; }
+.axis { display: flex; justify-content: space-between; gap: 8px; color: var(--grey); font-size: 12px; }
 @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } }
 </style>
 </head>

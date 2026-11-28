@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fold } from "../lib/book.js";
-import { fill, initial, measure, months, reduce, rows, show, snapshot, summary } from "./fuel.js";
+import { fill, initial, measure, months, reduce, rows, show, snapshot, summary, trends } from "./fuel.js";
 
 const car = { distance: "km", volume: "L", currency: "INR" };
 const entry = (id, date, odometer, volume, amount, rest = {}) =>
@@ -34,6 +34,9 @@ test("a fill without a reading joins the stretch around it, and the average weig
   ));
   assert.deepEqual(measured.map((row) => row.efficiency && show.efficiency(row.efficiency, car)), [null, null, "12.00 km/L", "10.00 km/L"]);
   assert.equal(show.efficiency(summary(measured).efficiency, car), "11.67 km/L");
+  const { efficiency, price } = trends(measured);
+  assert.deepEqual(efficiency, [{ date: "2026-01-20", value: 1200n }, { date: "2026-01-25", value: 1000n }]);
+  assert.deepEqual(price.map(({ value }) => value), [10_000n, 10_000n, 10_000n, 10_000n]);
 });
 
 test("a gap after the last full tank leaves the distance unknown; one before it does not", () => {

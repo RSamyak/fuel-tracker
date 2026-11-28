@@ -4,7 +4,7 @@ import { newId, standing } from "../lib/entries.js";
 import { open } from "../lib/lekha.js";
 import { decimal, decimals, units } from "../lib/money.js";
 import { ask, button, card, choose, field, h, plural, seg, toast } from "../lib/ui.js";
-import { CURRENCIES, SYSTEMS, fill, initial, measure, months, reduce, rows, show, snapshot, summary } from "./fuel.js";
+import { CURRENCIES, SYSTEMS, fill, initial, measure, months, reduce, rows, show, snapshot, summary, trends } from "./fuel.js";
 
 let lekha;
 let editing = null;
@@ -161,11 +161,50 @@ const fillRow = (row, vehicle, locked) =>
 
 const stat = (label, value) => h("div", {}, h("span", {}, label), h("strong", {}, value));
 
+const svg = (tag, attrs = {}, ...children) => {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  node.append(...children);
+  return node;
+};
+
+// A line through dated points.  Touching or pointing picks the nearest; the latest is picked at first.
+function chart(title, points, format) {
+  if (points.length < 2) return null;
+  const [width, height, pad] = [300, 80, 5];
+  const times = points.map(({ date }) => Date.parse(date));
+  const values = points.map(({ value }) => Number(value));
+  const [early, late, low, high] = [Math.min(...times), Math.max(...times), Math.min(...values), Math.max(...values)];
+  const x = (t) => pad + ((t - early) / (late - early || 1)) * (width - 2 * pad);
+  const y = (v) => height - pad - ((v - low) / (high - low || 1)) * (height - 2 * pad);
+  const spots = points.map((_, i) => [x(times[i]), y(values[i])]);
+  const marker = svg("circle", { r: 3.5 });
+  const readout = h("p", { className: "readout" });
+  const pick = (i) => {
+    marker.setAttribute("cx", spots[i][0]);
+    marker.setAttribute("cy", spots[i][1]);
+    readout.textContent = `${day(points[i].date)} · ${format(points[i].value)}`;
+  };
+  const nearest = (event) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const at = ((event.clientX - box.left) / box.width) * width;
+    pick(spots.reduce((best, [sx], i) => (Math.abs(sx - at) < Math.abs(spots[best][0] - at) ? i : best), 0));
+  };
+  const plot = svg("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": title },
+    svg("polyline", { points: spots.map((spot) => spot.join(",")).join(" ") }), marker);
+  plot.addEventListener("pointermove", nearest);
+  plot.addEventListener("pointerdown", nearest);
+  pick(points.length - 1);
+  return card(title, readout, h("div", { className: "chart" }, plot),
+    h("div", { className: "axis" }, h("span", {}, day(points[0].date)), h("span", {}, `${format(BigInt(low))} – ${format(BigInt(high))}`), h("span", {}, day(points.at(-1).date))));
+}
+
 function summaryCards(measured, vehicle) {
   const sums = summary(measured);
   if (!sums) return [card(null, h("p", { className: "empty" }, "No fills yet."))];
   const spent = months(measured);
   const most = spent.reduce((n, { cost }) => (cost > n ? cost : n), 1n);
+  const trend = trends(measured);
   return [
     card(plural(sums.count, "fill"),
       h("div", { className: "stats" },
@@ -173,10 +212,12 @@ function summaryCards(measured, vehicle) {
         stat("Price", show.price(sums.price, vehicle)),
         stat("Cost a month", show.money(sums.cost, vehicle)),
         stat("Volume a month", show.volume(sums.milli, vehicle)))),
+    chart("Efficiency", trend.efficiency, (n) => show.efficiency(n, vehicle)),
+    chart("Price", trend.price, (n) => show.price(n, vehicle)),
     card("By month", ...spent.reverse().map(({ month, cost }) =>
       h("div", { className: "month", style: `--w: ${Number((cost * 100n) / most)}` },
         h("span", {}, show.month(month)), h("i"), h("span", {}, show.money(cost, vehicle))))),
-  ];
+  ].filter(Boolean);
 }
 
 function render(current) {
