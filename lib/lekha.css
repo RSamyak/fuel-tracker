@@ -25,7 +25,7 @@ h1, h2, h3, p { margin: 0; }
 .chrome { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 3px solid var(--accent); padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 .chrome header { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 16px; }
 .chrome h1 { font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
-.chrome .books { min-width: 0; max-width: 50vw; min-height: 0; padding-left: 0; border-color: transparent; background: transparent; font-size: 18px; font-weight: 800; }
+.chrome .accounts { min-width: 0; max-width: 50vw; min-height: 0; padding-left: 0; border-color: transparent; background: transparent; font-size: 18px; font-weight: 800; }
 .chrome .locked { font-size: 13px; font-weight: 800; color: var(--amber); }
 .status { margin-left: auto; padding: 4px 0; border: 0; background: none; font-size: 13px; font-weight: 700; color: var(--grey); white-space: nowrap; }
 .status.good { color: var(--green); }

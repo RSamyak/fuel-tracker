@@ -1,10 +1,10 @@
 // The fuel page: a vehicle's units, its fill-ups, and what they add up to.
 import { day, isDate, today } from "../lib/dates.js";
-import { newId, standing } from "../lib/entries.js";
+import { newId } from "../lib/layout.js";
 import { open } from "../lib/lekha.js";
 import { decimal, decimals, units } from "../lib/money.js";
 import { ask, button, card, choose, field, h, plural, seg, toast } from "../lib/ui.js";
-import { CURRENCIES, SYSTEMS, fill, initial, measure, months, reduce, rows, show, snapshot, summary, trends } from "./fuel.js";
+import { CURRENCIES, SYSTEMS, chunk, driven, measure, months, show, snapshot, summary, trends, vehicleOf } from "./fuel.js";
 
 let lekha;
 let editing = null;
@@ -47,10 +47,10 @@ const unitsFields = (vehicle, change) => [
   field("Currency", choose(CURRENCIES.map((code) => [code, code]), vehicle.currency, (currency) => change({ ...vehicle, currency }))),
 ];
 
-const setUnits = (vehicle) => lekha.append({ kind: "units", ...vehicle });
+const setUnits = (vehicle) => lekha.update(vehicle);
 
-function settings({ state, info }) {
-  const vehicle = state.units;
+function settings({ info }) {
+  const vehicle = vehicleOf(info);
   if (!vehicle) return null;
   if (info.locked) return h("p", {}, `${vehicle.distance}, ${vehicle.volume}, ${vehicle.currency}`);
   return [...unitsFields(vehicle, setUnits), h("p", { className: "hint" }, "Relabels every fill.  Nothing is converted.")];
@@ -90,11 +90,11 @@ function entered(vehicle) {
 }
 
 function preview() {
-  const vehicle = lekha?.state.units;
+  const vehicle = vehicleOf(lekha?.info);
   if (!vehicle || !["amount", "volume"].every((name) => form.elements[name].value.trim())) return void (note.textContent = "");
   try {
-    const others = standing(lekha.state.fills).filter((each) => each.entry !== editing);
-    const row = measure([...others, { entry: "", ...entered(vehicle) }], vehicle).find((each) => each.entry === "");
+    const others = lekha.rows().filter((each) => each.id !== editing);
+    const row = measure([...others, { id: "", ...entered(vehicle) }], vehicle).find((each) => each.id === "");
     note.textContent = [show.price(row.price, vehicle), show.distance(row.distance, vehicle), show.efficiency(row.efficiency, vehicle)].join(" · ");
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
@@ -110,7 +110,7 @@ function mode() {
 }
 
 function edit(row) {
-  editing = row.entry;
+  editing = row.id;
   for (const name of ["date", "odometer", "amount", "volume", "brand", "location"]) form.elements[name].value = row[name] ?? "";
   form.elements.full.checked = row.full;
   form.elements.gap.checked = row.gap;
@@ -130,7 +130,7 @@ function stopEditing() {
 function submit(event) {
   event.preventDefault();
   try {
-    lekha.append(fill({ entry: editing ?? newId(), ...entered(lekha.state.units) }));
+    lekha.put({ id: editing ?? newId(), ...entered(vehicleOf(lekha.info)) });
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     return toast(error.message);
@@ -139,9 +139,9 @@ function submit(event) {
 }
 
 async function remove() {
-  const row = lekha.state.fills.get(editing);
-  if (await ask(`Remove the fill on ${day(row.date)}?  Its history stays.`, { ok: "Remove", danger: true })) {
-    lekha.append(fill(row, { void: true }));
+  const row = lekha.rows().find((each) => each.id === editing);
+  if (await ask(`Remove the fill on ${day(row.date)}?`, { ok: "Remove", danger: true })) {
+    lekha.remove(editing);
     stopEditing();
   }
 }
@@ -150,7 +150,7 @@ async function remove() {
 
 const fillRow = (row, vehicle, locked) =>
   h("li", {},
-    h("button", { type: "button", className: `fill${row.entry === editing ? " on" : ""}`, disabled: locked, onclick: () => edit(row) },
+    h("button", { type: "button", className: `fill${row.id === editing ? " on" : ""}`, disabled: locked, onclick: () => edit(row) },
       h("span", {},
         h("strong", {}, day(row.date)),
         h("span", { className: "meta" }, [row.odometer != null && `${row.odometer} ${vehicle.distance}`, row.brand, row.location, !row.full && "partial", row.gap && "after a gap"].filter(Boolean).join(" · "))),
@@ -222,17 +222,18 @@ function summaryCards(measured, vehicle) {
 
 function render(current) {
   lekha = current;
-  const { state, info } = lekha;
-  const vehicle = state.units;
-  if (editing && (info.locked || !standing(state.fills).some((each) => each.entry === editing))) return stopEditing();
+  const { info } = lekha;
+  const vehicle = vehicleOf(info);
+  const rows = lekha.rows();
+  if (editing && (info.locked || !rows.some((each) => each.id === editing))) return stopEditing();
   starting.replaceChildren(...(vehicle || info.locked ? [] : [startCard()]));
   adding.hidden = !vehicle || info.locked;
   preview();
-  const measured = rows(state);
+  const measured = vehicle ? measure(rows, vehicle) : [];
   fills.replaceChildren(card(null, measured.length
     ? h("ul", { className: "list" }, measured.toReversed().map((row) => fillRow(row, vehicle, info.locked)))
     : h("p", { className: "empty" }, vehicle ? "No fills yet." : "Choose the units first.")));
   totals.replaceChildren(...summaryCards(measured, vehicle));
 }
 
-open({ name: "Fuel", noun: "vehicle", reduce, initial, render, snapshot, settings });
+open({ name: "Fuel", noun: "vehicle", chunk, sort: driven, render, snapshot, settings });

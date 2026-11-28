@@ -1,6 +1,5 @@
-// A vehicle's book.  Its units are an event; each fill-up is an entry, and editing or removing one is a later
-// version.  Volumes are counted in thousandths and money in minor units, so every sum is exact.
-import { standing, track } from "../lib/entries.js";
+// A vehicle is an account; its units sit in its settings, and each fill-up is a row.  Volumes are counted
+// in thousandths and money in minor units, so every sum is exact.
 import { decimal, decimals, money, units } from "../lib/money.js";
 
 // Changing the units relabels what was entered; nothing is converted.  Every currency offered has two
@@ -8,22 +7,15 @@ import { decimal, decimals, money, units } from "../lib/money.js";
 export const SYSTEMS = [{ distance: "km", volume: "L" }, { distance: "mi", volume: "gal" }];
 export const CURRENCIES = Intl.supportedValuesOf("currency").filter((code) => decimals(code) === 2);
 
-const FIELDS = ["entry", "date", "odometer", "volume", "amount", "brand", "location", "full", "gap"];
+// A vehicle's units, once chosen.
+export const vehicleOf = (info) => (info?.distance ? { distance: info.distance, volume: info.volume, currency: info.currency } : null);
 
-export const initial = () => ({ units: null, fills: new Map() });
-
-export function reduce(state, event) {
-  if (event.kind === "units") state.units = { distance: event.distance, volume: event.volume, currency: event.currency };
-  else if (event.kind === "fill") track(state.fills, event);
-  return state;
-}
-
-// A fill event, from what was entered or from an earlier version.
-export const fill = (source, changes = {}) => ({ kind: "fill", ...Object.fromEntries(FIELDS.map((key) => [key, source[key]])), ...changes });
+// A year of fills to a file.
+export const chunk = (fill) => fill.date.slice(0, 4);
 
 // On one day, fills with a reading go by it, before those without; then in the order entered.
 const read = (fill) => fill.odometer ?? Infinity;
-const driven = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : read(a) - read(b) || (a.created < b.created ? -1 : 1));
+export const driven = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : read(a) - read(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 const divide = (n, d) => (n + d / 2n) / d;
 const marks = (fill) => fill.full && fill.odometer != null;
 
@@ -58,8 +50,6 @@ export function measure(fills, vehicle) {
 
 // Distance per unit of volume, in hundredths.
 const efficiency = (distance, used) => (distance == null ? null : divide(distance * 100_000n, used));
-
-export const rows = (state) => (state.units ? measure(standing(state.fills), state.units) : []);
 
 export function summary(measured) {
   if (!measured.length) return null;
@@ -105,15 +95,16 @@ export const show = {
   efficiency: (n, vehicle) => (n == null ? "—" : `${decimal(n, 2)} ${rate(vehicle)}`),
 };
 
-export function snapshot(state) {
+export function snapshot(fills, info) {
+  const vehicle = vehicleOf(info);
   return {
     columns: ["date", "odometer", "volume", "amount", "currency", "brand", "location", "full", "gap", "distance", "efficiency"],
-    rows: rows(state).map((row) => ({
+    rows: (vehicle ? measure(fills, vehicle) : []).map((row) => ({
       date: row.date,
       odometer: row.odometer,
       volume: row.volume,
       amount: row.amount,
-      currency: state.units.currency,
+      currency: vehicle.currency,
       brand: row.brand,
       location: row.location,
       full: row.full,
