@@ -20,7 +20,7 @@ const removing = button("Remove", remove, "danger");
 const fieldset = h("fieldset", {},
   h("div", { className: "grid" },
     field("Date", input("date", { type: "date", required: true })),
-    field("Odometer", input("odometer", { inputMode: "numeric", required: true })),
+    field("Odometer", input("odometer", { inputMode: "numeric", placeholder: "If known" })),
     field("Cost", input("amount", { inputMode: "decimal", required: true })),
     field("Volume", input("volume", { inputMode: "decimal", required: true })),
     field("Brand", input("brand")),
@@ -69,7 +69,7 @@ function startCard() {
 
 const positive = (name, digits) => {
   const n = units(form.elements[name].value, digits);
-  if (n <= 0n) throw new RangeError("Odometer, cost, and volume must be more than zero.");
+  if (n <= 0n) throw new RangeError("Cost, volume, and odometer must be more than zero.");
   return n;
 };
 
@@ -79,7 +79,7 @@ function entered(vehicle) {
   if (!isDate(text("date"))) throw new RangeError("The date is missing.");
   return {
     date: text("date"),
-    odometer: Number(positive("odometer", 0)),
+    odometer: text("odometer") ? Number(positive("odometer", 0)) : null,
     amount: decimal(positive("amount", digits), digits),
     volume: decimal(positive("volume", 3), 3),
     brand: text("brand"),
@@ -91,7 +91,7 @@ function entered(vehicle) {
 
 function preview() {
   const vehicle = lekha?.state.units;
-  if (!vehicle || !["odometer", "amount", "volume"].every((name) => form.elements[name].value.trim())) return void (note.textContent = "");
+  if (!vehicle || !["amount", "volume"].every((name) => form.elements[name].value.trim())) return void (note.textContent = "");
   try {
     const others = standing(lekha.state.fills).filter((each) => each.entry !== editing);
     const row = measure([...others, { entry: "", ...entered(vehicle) }], vehicle).find((each) => each.entry === "");
@@ -153,7 +153,7 @@ const fillRow = (row, vehicle, locked) =>
     h("button", { type: "button", className: `fill${row.entry === editing ? " on" : ""}`, disabled: locked, onclick: () => edit(row) },
       h("span", {},
         h("strong", {}, day(row.date)),
-        h("span", { className: "meta" }, [`${row.odometer} ${vehicle.distance}`, row.brand, row.location, !row.full && "partial", row.gap && "after a gap"].filter(Boolean).join(" · "))),
+        h("span", { className: "meta" }, [row.odometer != null && `${row.odometer} ${vehicle.distance}`, row.brand, row.location, !row.full && "partial", row.gap && "after a gap"].filter(Boolean).join(" · "))),
       h("span", { className: "nums" },
         h("span", {}, show.money(row.cost, vehicle)),
         h("span", {}, show.volume(row.milli, vehicle)),

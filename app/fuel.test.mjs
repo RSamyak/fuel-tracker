@@ -25,6 +25,17 @@ test("a full tank measures back to the last full tank, counting partials between
   assert.equal(show.price(full.price, car), "₹100.00/L");
 });
 
+test("a fill without a reading joins the stretch around it, and the average weighs stretches by distance", () => {
+  const measured = rows(book(
+    entry("a", "2026-01-01", 1000, "40.000", "4000.00"),
+    entry("b", "2026-01-10", null, "20.000", "2000.00"),
+    entry("c", "2026-01-20", 1600, "30.000", "3000.00"),
+    entry("d", "2026-01-25", 1700, "10.000", "1000.00"),
+  ));
+  assert.deepEqual(measured.map((row) => row.efficiency && show.efficiency(row.efficiency, car)), [null, null, "12.00 km/L", "10.00 km/L"]);
+  assert.equal(show.efficiency(summary(measured).efficiency, car), "11.67 km/L");
+});
+
 test("a gap after the last full tank leaves the distance unknown; one before it does not", () => {
   const after = measure([entry("a", "2026-01-01", 1000, "40.000", "4000.00"), entry("b", "2026-01-20", 1500, "30.000", "3000.00", { gap: true })], car);
   assert.equal(after[1].efficiency, null);

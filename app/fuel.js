@@ -21,11 +21,14 @@ export function reduce(state, event) {
 // A fill event, from what was entered or from an earlier version.
 export const fill = (source, changes = {}) => ({ kind: "fill", ...Object.fromEntries(FIELDS.map((key) => [key, source[key]])), ...changes });
 
-const driven = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.odometer - b.odometer);
+// On one day, fills with a reading go by it, before those without; then in the order entered.
+const read = (fill) => fill.odometer ?? Infinity;
+const driven = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : read(a) - read(b) || (a.created < b.created ? -1 : 1));
 const divide = (n, d) => (n + d / 2n) / d;
+const marks = (fill) => fill.full && fill.odometer != null;
 
-// Fills in the order driven.  A full tank measures back to the full tank before it, counting the partial
-// fills between.  A gap anywhere after that earlier full tank leaves the distance unknown.
+// Fills in the order driven.  A full tank with a reading measures back to the last full tank with one;
+// the fuel used is every fill after that, read or not.  A gap after it leaves the stretch unknown.
 export function measure(fills, vehicle) {
   const digits = decimals(vehicle.currency);
   const done = [];
@@ -33,25 +36,28 @@ export function measure(fills, vehicle) {
     const milli = units(each.volume, 3);
     const cost = units(each.amount, digits);
     let distance = null;
-    let efficiency = null;
-    if (each.full) {
-      let carried = 0n;
+    let used = null;
+    if (marks(each)) {
+      let burned = milli;
       let broken = each.gap;
       for (let i = done.length - 1; i >= 0 && !broken; i -= 1) {
         const prior = done[i];
-        if (prior.full) {
+        if (marks(prior)) {
           const span = BigInt(each.odometer - prior.odometer);
-          if (span > 0n) [distance, efficiency] = [span, divide(span * 100_000n, milli + carried)];
+          if (span > 0n) [distance, used] = [span, burned];
           break;
         }
-        carried += prior.milli;
+        burned += prior.milli;
         broken = prior.gap;
       }
     }
-    done.push({ ...each, milli, cost, distance, efficiency, price: divide(cost * 1000n, milli) });
+    done.push({ ...each, milli, cost, distance, used, efficiency: efficiency(distance, used), price: divide(cost * 1000n, milli) });
   }
   return done;
 }
+
+// Distance per unit of volume, in hundredths.
+const efficiency = (distance, used) => (distance == null ? null : divide(distance * 100_000n, used));
 
 export const rows = (state) => (state.units ? measure(standing(state.fills), state.units) : []);
 
@@ -60,13 +66,15 @@ export function summary(measured) {
   const months = BigInt(new Set(measured.map((row) => row.date.slice(0, 7))).size);
   const milli = measured.reduce((n, row) => n + row.milli, 0n);
   const cost = measured.reduce((n, row) => n + row.cost, 0n);
-  const rated = measured.filter((row) => row.efficiency != null);
+  const rated = measured.filter((row) => row.distance != null);
   return {
     count: measured.length,
     cost: divide(cost, months),
     milli: divide(milli, months),
     price: divide(cost * 1000n, milli),
-    efficiency: rated.length ? divide(rated.reduce((n, row) => n + row.efficiency, 0n), BigInt(rated.length)) : null,
+    efficiency: rated.length
+      ? efficiency(rated.reduce((n, row) => n + row.distance, 0n), rated.reduce((n, row) => n + row.used, 0n))
+      : null,
   };
 }
 
