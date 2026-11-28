@@ -1,0 +1,111 @@
+// A vehicle's book.  Its units are an event; each fill-up is an entry, and removing one is a later version
+// with `void`.  Volumes are counted in thousandths and money in minor units, so every sum is exact.
+import { standing, track } from "../lib/entries.js";
+import { decimal, decimals, money, units } from "../lib/money.js";
+
+export const PRESETS = [
+  { label: "km, L, ₹", distance: "km", volume: "L", currency: "INR" },
+  { label: "mi, gal, $", distance: "mi", volume: "gal", currency: "USD" },
+];
+
+const FIELDS = ["entry", "date", "odometer", "volume", "amount", "brand", "location", "full", "gap"];
+
+export const initial = () => ({ units: null, fills: new Map() });
+
+export function reduce(state, event) {
+  if (event.kind === "units") state.units = { distance: event.distance, volume: event.volume, currency: event.currency };
+  else if (event.kind === "fill") track(state.fills, event);
+  return state;
+}
+
+// A fill event, from what was entered or from an earlier version.
+export const fill = (source, changes = {}) => ({ kind: "fill", ...Object.fromEntries(FIELDS.map((key) => [key, source[key]])), ...changes });
+
+const driven = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.odometer - b.odometer);
+const divide = (n, d) => (n + d / 2n) / d;
+
+// Fills in the order driven.  A full tank measures back to the full tank before it, counting the partial
+// fills between.  A gap anywhere after that earlier full tank leaves the distance unknown.
+export function measure(fills, vehicle) {
+  const digits = decimals(vehicle.currency);
+  const done = [];
+  for (const each of [...fills].sort(driven)) {
+    const milli = units(each.volume, 3);
+    const cost = units(each.amount, digits);
+    let distance = null;
+    let efficiency = null;
+    if (each.full) {
+      let carried = 0n;
+      let broken = each.gap;
+      for (let i = done.length - 1; i >= 0 && !broken; i -= 1) {
+        const prior = done[i];
+        if (prior.full) {
+          const span = BigInt(each.odometer - prior.odometer);
+          if (span > 0n) [distance, efficiency] = [span, divide(span * 100_000n, milli + carried)];
+          break;
+        }
+        carried += prior.milli;
+        broken = prior.gap;
+      }
+    }
+    done.push({ ...each, milli, cost, distance, efficiency, price: divide(cost * 1000n, milli) });
+  }
+  return done;
+}
+
+export const rows = (state) => (state.units ? measure(standing(state.fills), state.units) : []);
+
+export function summary(measured) {
+  if (!measured.length) return null;
+  const months = BigInt(new Set(measured.map((row) => row.date.slice(0, 7))).size);
+  const milli = measured.reduce((n, row) => n + row.milli, 0n);
+  const cost = measured.reduce((n, row) => n + row.cost, 0n);
+  const rated = measured.filter((row) => row.efficiency != null);
+  return {
+    count: measured.length,
+    cost: divide(cost, months),
+    milli: divide(milli, months),
+    price: divide(cost * 1000n, milli),
+    efficiency: rated.length ? divide(rated.reduce((n, row) => n + row.efficiency, 0n), BigInt(rated.length)) : null,
+  };
+}
+
+export function months(measured) {
+  const totals = new Map();
+  for (const row of measured) {
+    const key = row.date.slice(0, 7);
+    totals.set(key, (totals.get(key) ?? 0n) + row.cost);
+  }
+  return [...totals].map(([month, cost]) => ({ month, cost }));
+}
+
+const MONTH = new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" });
+const rate = (vehicle) => (vehicle.distance === "mi" && vehicle.volume === "gal" ? "mpg" : `${vehicle.distance}/${vehicle.volume}`);
+
+export const show = {
+  month: (month) => MONTH.format(new Date(`${month}-01T00:00`)),
+  money: (n, vehicle) => money(n, vehicle.currency),
+  volume: (milli, vehicle) => `${decimal(milli, 3)} ${vehicle.volume}`,
+  price: (n, vehicle) => `${money(n, vehicle.currency)}/${vehicle.volume}`,
+  distance: (n, vehicle) => (n == null ? "—" : `${n} ${vehicle.distance}`),
+  efficiency: (n, vehicle) => (n == null ? "—" : `${decimal(n, 2)} ${rate(vehicle)}`),
+};
+
+export function snapshot(state) {
+  return {
+    columns: ["date", "odometer", "volume", "amount", "currency", "brand", "location", "full", "gap", "distance", "efficiency"],
+    rows: rows(state).map((row) => ({
+      date: row.date,
+      odometer: row.odometer,
+      volume: row.volume,
+      amount: row.amount,
+      currency: state.units.currency,
+      brand: row.brand,
+      location: row.location,
+      full: row.full,
+      gap: row.gap,
+      distance: row.distance == null ? null : Number(row.distance),
+      efficiency: row.efficiency == null ? null : decimal(row.efficiency, 2),
+    })),
+  };
+}
